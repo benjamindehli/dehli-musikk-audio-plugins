@@ -54,10 +54,10 @@ FetchContent_MakeAvailable(dm_plugin_core)
 
 # ------------------------------------------------------------------------------
 # Warnings as errors, on by default so a plain build here is the build CI does.
-# Configure with -DDM_WARNINGS_AS_ERRORS=OFF for a compiler this project has
-# not met. JUCE's modules compile into the targets that use them, so they get
-# these options too, and a JUCE file that warns is silenced for that file and
-# that check alone.
+# Configure with -DDM_WARNINGS_AS_ERRORS=OFF for a compiler new to this project.
+# JUCE's modules compile into the targets that use them, so they get these
+# options too, and a JUCE file that warns is silenced for that file and that
+# check alone.
 # ------------------------------------------------------------------------------
 option(DM_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 
@@ -72,8 +72,8 @@ function(dm_set_warnings_as_errors target)
         target_compile_options(${target} PRIVATE -Werror)
     endif()
 
-    # A function defined with no declaration before it, which almost always
-    # belongs in an anonymous namespace. JUCE asks Clang for this as
+    # A function whose definition is also its first declaration, which almost
+    # always belongs in an anonymous namespace. JUCE asks Clang for this as
     # -Wmissing-prototypes, and GCC has it under this name.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(${target} PRIVATE
@@ -91,8 +91,8 @@ if(DM_WARNINGS_AS_ERRORS AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
         PROPERTIES COMPILE_OPTIONS "-Wno-dangling-reference")
 endif()
 
-# The Ogg Vorbis library JUCE carries inside juce_audio_formats is C compiled
-# as C++, and declares nothing before it defines it. Our own code keeps
+# The Ogg Vorbis library JUCE carries inside juce_audio_formats is C compiled as
+# C++, and defines each function at its first declaration. Our own code keeps
 # -Wmissing-declarations.
 if(DM_WARNINGS_AS_ERRORS AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set_source_files_properties(
@@ -104,8 +104,8 @@ endif()
 # The plugins
 #
 # Both are the same code around a different machine. Each gets its own name,
-# bundle id and plugin code, so a host keeps them apart and a session saved
-# with one never loads the other. The manufacturer code is Overtonium's, since
+# bundle id and plugin code, so a host keeps them apart and a session saved with
+# one only ever loads that one. The manufacturer code is Overtonium's, since
 # it names the maker.
 # ------------------------------------------------------------------------------
 option(DM_INSTALL_AFTER_BUILD "Copy the built plugins into the user plugin folders" ON)
@@ -191,7 +191,7 @@ dm_add_machine(Cassette Dcas Distortion
 # Tests
 #
 # One console program that builds the plugin's code once and tests both
-# machines with no host and no display.
+# machines directly, off screen.
 # ------------------------------------------------------------------------------
 option(DM_BUILD_TESTS "Build the tests" ON)
 

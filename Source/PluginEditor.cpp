@@ -92,7 +92,7 @@ MachineEditor::MachineEditor(MachineProcessor &p)
     knob->setSliderStyle(juce::Slider::RotaryVerticalDrag);
     knob->setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
 
-    // All cap and a grey stripe, with no ring of lights round it.
+    // All cap and a grey stripe, a ringless knob.
     knob->setColour(juce::Slider::rotarySliderFillColourId, colours::textDim);
     knob->getProperties().set("ringless", true);
 

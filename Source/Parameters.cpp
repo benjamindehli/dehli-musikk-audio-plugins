@@ -3,7 +3,8 @@
 namespace dm::plugin::params {
 
 juce::String decibelText(float db) {
-  // Never "-0.0", which a readout would show as a stray minus.
+  // Anything that rounds to zero comes out as "0.0". A readout would show
+  // "-0.0" as a stray minus.
   const auto tenths = juce::roundToInt(db * 10.0f);
   return juce::String((float)tenths / 10.0f, 1);
 }

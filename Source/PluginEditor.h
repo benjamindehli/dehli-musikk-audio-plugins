@@ -37,7 +37,7 @@ public:
   dm::ui::StereoOutputMeter &getOutputMeter() noexcept { return outputMeter; }
 
   /// Moves the meters and the readouts on, as the timer does. Public so the
-  /// tests can call it with no message loop running.
+  /// tests can call it directly, outside a message loop.
   void refresh();
 
 private:

@@ -1,4 +1,4 @@
-// Console and Cassette as plugins, run with no host and no display: the
+// Console and Cassette as plugins, run directly and off screen: the
 // parameters, the latency, what drive, auto gain, delta and output do to a
 // tone, the ceiling, the bus layouts, the saved state, bypass, a host that
 // sends more than it promised, and the window's controls.
@@ -45,7 +45,7 @@ void set(MachineProcessor &p, const char *id, float value) {
 }
 
 /// A processor of one machine, prepared at 48 kHz in stereo, with the
-/// parameters set before it is prepared so nothing is still ramping.
+/// parameters set before it is prepared so every ramp has finished.
 std::unique_ptr<MachineProcessor>
 make(dm::ClipType machine,
      const std::vector<std::pair<const char *, float>> &settings = {},
@@ -177,7 +177,7 @@ void testLevels(dm::ClipType machine) {
 
   // Exactly the drive, whatever the machine does with the louder signal. The
   // deck's Dolby hears 12 dB more and answers differently, as the real one
-  // does, so the result is near unity rather than at it.
+  // does, so the result is close to unity.
   const auto compensated =
       gainDb(machine, {{params::driveId, 12.0f}, {params::autoGainId, 1.0f}});
   check(std::abs(driven - compensated - 12.0) < 0.05,
@@ -196,10 +196,11 @@ void testLevels(dm::ClipType machine) {
 void testDelta(dm::ClipType machine) {
   // A quiet low tone, which the machine barely changes, so its delta is well
   // below the tone. Low, so the deck's wow and flutter, which the delta keeps,
-  // moves it by only a small part of a cycle. Not silent, since the machines'
-  // filters turn the phase a little: the console's 15 Hz coupling turns a
-  // 100 Hz tone by about 8 degrees, which leaves a delta 16 dB down. Out of
-  // line by the 96 samples of the lookahead, the delta would be about 1 dB up.
+  // moves it by only a small part of a cycle. The delta stays above silence,
+  // since the machines' filters turn the phase a little: the console's 15 Hz
+  // coupling turns a 100 Hz tone by about 8 degrees, which leaves a delta 16 dB
+  // down. Out of line by the 96 samples of the lookahead, the delta would be
+  // about 1 dB up.
   const auto clean = gainDb(machine, {{params::deltaId, 1.0f}}, 100.0, -30.0);
   check(clean < -12.0,
         named(machine, "the delta of a quiet tone is well below it (" +
@@ -218,7 +219,7 @@ void testDelta(dm::ClipType machine) {
   // The output level comes before the input is taken off, so turning the
   // output down 6 dB leaves half the tone less all of it: half the tone, out
   // of phase. Taken off before the output, it would be 6 dB under the clean
-  // delta instead, as if the output level had no part in what is heard.
+  // delta, as if what is heard ignored the output level.
   const auto quieter =
       gainDb(machine, {{params::deltaId, 1.0f}, {params::outputId, -6.0f}},
              100.0, -30.0);
@@ -303,16 +304,15 @@ void testState(dm::ClipType machine) {
 
   check(same, named(machine, "every parameter comes back from a saved state"));
 
-  // Something that is not a state of this plugin is ignored, not half read.
+  // Something other than a state of this plugin is ignored entirely.
   const char junk[] = "not a state";
   q->setStateInformation(junk, (int)sizeof junk);
   check(std::abs(q->apvts.getRawParameterValue(params::driveId)->load() -
                  7.5f) < 1.0e-4f,
         named(machine, "a state it cannot read leaves the parameters alone"));
 
-  // A value that is not a number, from a damaged or hand-edited session, is
-  // restored as the default. NaN is the one value the range clamps let
-  // through.
+  // A NaN, from a damaged or hand-edited session, is restored as the default.
+  // NaN is the one value the range clamps let through.
   auto xml = p->apvts.copyState().createXml();
   int poisoned = 0;
   for (auto *child : xml->getChildIterator())
@@ -334,7 +334,7 @@ void testState(dm::ClipType machine) {
         named(machine, "a saved value that is not a number comes back as the "
                        "default"));
 
-  // Still passes sound, rather than merely staying finite.
+  // Still passes sound, as well as staying finite.
   auto buffer = tone(440.0, -12.0, kBlock * 8);
   render(*r, buffer);
   bool finite = true;
@@ -437,7 +437,7 @@ void testEditor(dm::ClipType machine) {
                     editor->getDeltaButton().getX()),
         named(machine, "the switches are square and side by side"));
 
-  // As a click does, but at once, since no message loop runs here.
+  // As a click does, but at once, since the test runs outside a message loop.
   editor->getDeltaButton().setToggleState(true, juce::sendNotificationSync);
   check(p->apvts.getRawParameterValue(params::deltaId)->load() > 0.5f,
         named(machine, "the delta switch turns delta on"));
@@ -446,7 +446,7 @@ void testEditor(dm::ClipType machine) {
   check(p->apvts.getRawParameterValue(params::autoGainId)->load() > 0.5f,
         named(machine, "the auto gain switch turns auto gain on"));
 
-  // Twice the size is allowed and keeps the shape, more is not.
+  // Up to twice the size is allowed, and it keeps the shape.
   editor->setBoundsConstrained({0, 0, dm::plugin::MachineEditor::kWidth * 3,
                                 dm::plugin::MachineEditor::kHeight * 3});
   check(editor->getWidth() == dm::plugin::MachineEditor::kWidth * 2,
@@ -504,7 +504,7 @@ int renderWindows(const juce::File &folder) {
 int main(int argc, char **argv) {
   const juce::ScopedJuceInitialiser_GUI juce;
 
-  // --render <folder> saves the windows instead of running the tests.
+  // --render <folder> saves the windows and skips the tests.
   if (argc == 3 && std::string(argv[1]) == "--render")
     return renderWindows(juce::File::getCurrentWorkingDirectory().getChildFile(
         juce::String(argv[2])));

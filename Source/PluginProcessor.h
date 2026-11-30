@@ -28,8 +28,8 @@ public:
 
   bool isBusesLayoutSupported(const BusesLayout &) const override;
 
-  // Single precision only. The double versions stay JUCE's, which a host is
-  // never asked to use since this does not claim to support them.
+  // Single precision only. The double versions stay JUCE's. This claims single
+  // precision alone, so a host only calls the float ones.
   using juce::AudioProcessor::processBlock;
   using juce::AudioProcessor::processBlockBypassed;
 
@@ -98,8 +98,9 @@ private:
 
   /// How late the machine itself is, beyond the reported latency: the
   /// deck's transport, which plays through a delay centred on a millisecond
-  /// as the tape's speed wanders. Part of the sound, so not reported, but
-  /// delta lines the input up with it, or delta would be mostly that shift.
+  /// as the tape's speed wanders. Part of the sound, so it is kept apart from
+  /// the reported latency, but delta lines the input up with it, or delta would
+  /// be mostly that shift.
   int machineDelay = 0;
 
   /// The input before anything is done to it, delayed to line up with what

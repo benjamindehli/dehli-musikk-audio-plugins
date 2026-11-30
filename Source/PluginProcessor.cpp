@@ -10,12 +10,13 @@
 namespace dm::plugin {
 
 namespace {
-/// How long a move of a knob or a switch takes to arrive, so it does not
-/// click.
+/// How long a move of a knob or a switch takes to arrive, so the change is
+/// click-free.
 constexpr double kRampSeconds = 0.02;
 
 /// The largest block the scratch buffers are sized for when the host promises
-/// nothing sensible. A bigger block is cut into pieces of whatever was sized.
+/// a block size of zero or less. A bigger block is cut into pieces of whatever
+/// was sized.
 constexpr int kFallbackBlock = 512;
 
 float magnitude(const float *x, int n) noexcept {
@@ -27,8 +28,9 @@ float magnitude(const float *x, int n) noexcept {
 } // namespace
 
 void MachineProcessor::Peaks::raise(float l, float r) noexcept {
-  // Only this thread raises, so a read and a write cannot lose a peak to
-  // another raise. A take in between is at worst one block late.
+  // Only this thread raises, so the raises run one after another and each
+  // peak survives the next raise. A take in between is at worst one block
+  // late.
   if (l > left.load(std::memory_order_relaxed))
     left.store(l, std::memory_order_relaxed);
   if (r > right.load(std::memory_order_relaxed))
@@ -62,8 +64,8 @@ const juce::String MachineProcessor::getName() const {
 }
 
 double MachineProcessor::getTailLengthSeconds() const {
-  // The deck's hiss goes on for a while once nothing plays. The console has
-  // nothing of its own to let ring.
+  // The deck's hiss goes on for a while once the input falls silent. The
+  // console's own tail is zero.
   return machine == dm::ClipType::Cassette ? 0.5 : 0.0;
 }
 
@@ -94,7 +96,7 @@ void MachineProcessor::prepareToPlay(double sampleRate, int maximumBlockSize) {
           : 0;
 
   // One more than the longest delay, so the newest sample and the one that
-  // many samples older are never the same slot.
+  // many samples older always sit in different slots.
   const auto longest =
       dm::OutputStage::lookaheadSamples(sampleRate) + machineDelay;
   lineLeft.assign((size_t)longest + 1, 0.0f);
@@ -115,7 +117,7 @@ void MachineProcessor::prepareToPlay(double sampleRate, int maximumBlockSize) {
   deltaMix.setCurrentAndTargetValue(delta->load() > 0.5f ? 1.0f : 0.0f);
 
   // The lookahead is always on, so the latency only changes with the rate.
-  // Prepare runs on the host's chosen thread with nothing playing, which is a
+  // Prepare runs on the host's chosen thread with the audio stopped, which is a
   // safe place to tell it, and setLatencySamples tells the host only on a
   // change.
   setLatencySamples(wantedLatency());
@@ -249,10 +251,10 @@ void MachineProcessor::setStateInformation(const void *data, int size) {
 
   auto tree = juce::ValueTree::fromXml(*xml);
 
-  // A value that is not a number, from a damaged or hand-edited session, goes
-  // back to its parameter's default before anything reads it. NaN is the one
-  // value the parameters' range clamps let through, and replaceState hands it
-  // straight on, so the host would show and save NaN.
+  // A NaN, from a damaged or hand-edited session, goes back to its parameter's
+  // default before anything reads it. NaN is the one value the parameters'
+  // range clamps let through, and replaceState hands it straight on, so the
+  // host would show and save NaN.
   for (auto child : tree)
     if (child.hasProperty("value") &&
         !std::isfinite((double)child.getProperty("value")))
