@@ -22,7 +22,7 @@ case "$RUNNER_OS" in
     expected=c01c49d8063965c4c2dea8324468336768f5c9139e0b1caebde14c2400b55352 ;;
 esac
 
-# --fail so a wrong tag or a renamed asset fails here. Without it
+# --fail so a wrong tag or a renamed asset fails here. Left to itself,
 # curl writes the 404 page into the zip and the first complaint
 # comes from unzip, about a file that looks like it downloaded.
 curl -sSL --fail --retry 3 -o pluginval.zip \
@@ -43,17 +43,17 @@ if [ "$actual" != "$expected" ]; then
   exit 1
 fi
 
-# The bash on the Windows runners is the one Git ships and it has no
+# The bash on the Windows runners is the one Git ships, which leaves out
 # unzip, the same reason the release workflow archives with pwsh.
 if [ "$RUNNER_OS" = "Windows" ]; then
   powershell -Command "Expand-Archive -Force pluginval.zip ."
 else
   unzip -q -o pluginval.zip
-  # The archive does not reliably carry the executable bit through.
+  # The archive can lose the executable bit on the way.
   chmod +x pluginval 2>/dev/null || true
   chmod +x pluginval.app/Contents/MacOS/pluginval 2>/dev/null || true
 fi
 
 # Printed so that a layout that differs from the one expected below
-# reads as a wrong path rather than a mysteriously missing command.
+# shows up in the log as a wrong path.
 ls -l

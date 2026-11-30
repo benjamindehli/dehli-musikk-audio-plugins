@@ -21,7 +21,7 @@ runs:
   steps:
     # The archive and its hash are read from the dependency's
     # FetchContent_Declare block in CMakeLists.txt, so each pin stays in one
-    # place and an update needs no change here.
+    # place and an update happens in CMakeLists.txt alone.
     - name: Read the pin
       id: pin
       shell: bash
@@ -53,9 +53,9 @@ runs:
         key: ${{ inputs.name }}-${{ steps.pin.outputs.sha }}-${{ runner.os }}
 
     # GitHub builds these archives on demand and its archive service answers
-    # with a 504 now and then. One retry, which is all CMake makes, is not
-    # enough, so this one keeps trying for a minute or so. Checked before it
-    # is unpacked, so a bad download never reaches the cache.
+    # with a 504 now and then. CMake makes one retry, which is too few, so
+    # this one keeps trying for a minute or so. Checked before it is unpacked,
+    # so only a download that matches its hash reaches the cache.
     - name: Download
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
@@ -82,7 +82,7 @@ runs:
         tar -xzf pinned.tar.gz -C ~/"$NAME-$SHA" --strip-components=1
         rm pinned.tar.gz
 
-    # Windows' bash gives /c/Users/... paths, which CMake there cannot read.
+    # Windows' bash gives /c/Users/... paths, which CMake there fails to read.
     - name: Give the path
       id: place
       shell: bash

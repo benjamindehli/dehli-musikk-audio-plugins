@@ -6,7 +6,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Every job reads the repository and checks it. Nothing here writes anything.
+# Every job only reads the repository and checks it.
 permissions:
   contents: read
 
@@ -146,7 +146,7 @@ jobs:
 
     # The test again, built with the address and undefined behaviour
     # sanitizers, which stop at a read past an array or a value the standard
-    # does not define, where a plain build carries on with a plausible number.
+    # leaves undefined, where a plain build carries on with a plausible number.
     # The test compiles the plugins' code and the library's, so both are
     # checked. The log is checked as well as the exit status, since a run can
     # report something and still exit zero.
