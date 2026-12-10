@@ -48,7 +48,7 @@ Warnings are errors by default. Configure with `-DDM_WARNINGS_AS_ERRORS=OFF` if 
 
 `dm_plugins_test` runs both machines directly in the test program, off screen. It checks the parameters, the latency, what the input, output, auto gain and delta do to a tone, that the input at full into a full-scale tone stays within full scale, the bus layouts, the saved state, bypass, a host that sends bigger blocks than it promised, and the window's controls. `dm_plugins_test --render <folder>` runs a different job: it saves both windows as PNG files at 1x and 2x.
 
-CI builds and tests on Linux, macOS and Windows, runs pluginval at strictness 8 on both plugins, runs the test under the address and undefined behaviour sanitizers, and checks the formatting. The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the readme and the workflows with the prettier pinned in `package-lock.json`.
+CI builds and tests on Linux, macOS and Windows, with macOS in a workflow of its own so it can be run again as soon as it ends. GitHub often finds no macOS machine for it, and when the job ends without running a step, a third workflow runs it again, twice at most. CI also runs pluginval at strictness 8 on both plugins, runs the test under the address and undefined behaviour sanitizers, and checks the formatting. The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the readme and the workflows with the prettier pinned in `package-lock.json`.
 
 ## Licence
 
