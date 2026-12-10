@@ -1,0 +1,141 @@
+name: Build and test one platform
+
+# The build, the test and pluginval on one platform. The build workflow calls
+# this for Linux and Windows and the macOS workflow calls it for macOS, so the
+# steps are written once and macOS still runs on its own.
+#
+# macOS has a workflow of its own because GitHub often fails to find a hosted
+# macOS machine for the job, which then ends before its first step. A failed
+# job can only be run again once every job in its run has finished, so in the
+# same run as Linux and Windows a macOS job that never started waited for both
+# before it could be retried. Run on its own, it can be retried as soon as it
+# ends, and retry_macos.yml does that by itself.
+
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: What the job is called in the list of checks.
+        required: true
+        type: string
+      os:
+        description: The runner label.
+        required: true
+        type: string
+      extra:
+        description: Extra arguments for the configure step.
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ inputs.name }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # xvfb and gdb are for pluginval, which opens the editor and needs a
+      # display, and whose crash on Linux should say where it happened.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        uses: ./.github/actions/linux-deps
+        with:
+          extra-packages: xvfb gdb
+
+      - name: Fetch JUCE
+        id: juce
+        uses: ./.github/actions/fetch-pinned
+        with:
+          name: JUCE
+
+      - name: Fetch dehli-musikk-plugin-core
+        id: core
+        uses: ./.github/actions/fetch-pinned
+        with:
+          name: dm_plugin_core
+
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DDM_INSTALL_AFTER_BUILD=OFF
+          -DDM_WARNINGS_AS_ERRORS=ON
+          -DJUCE_PATH=${{ steps.juce.outputs.path }}
+          -DFETCHCONTENT_SOURCE_DIR_DM_PLUGIN_CORE=${{ steps.core.outputs.path }}
+          ${{ inputs.extra }}
+
+      # Two jobs at a time. A bare -j runs every translation unit at once,
+      # and with link-time optimisation that runs a runner out of memory.
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Test
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+      # pluginval is a host that misuses a plugin on purpose: odd block sizes,
+      # parameters moved from the wrong thread, state saved and restored mid
+      # render. The VST3 of each, at strictness 8, with the seed Overtonium's
+      # build pins.
+      - name: Fetch pluginval
+        shell: bash
+        run: bash .github/scripts/fetch_pluginval.sh
+
+      - name: Validate the VST3s
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS)   run=(./pluginval.app/Contents/MacOS/pluginval) ;;
+            Windows) run=(./pluginval.exe) ;;
+            Linux)   run=(./pluginval) ;;
+          esac
+
+          failed=0
+
+          for machine in Console Cassette; do
+            vst3=build/${machine}_artefacts/Release/VST3/${machine}.vst3
+            echo "==== $machine"
+
+            if [ "$RUNNER_OS" = "Linux" ]; then
+              # Through gdb, so a crash prints where every thread was.
+              set +e
+              xvfb-run -a gdb --batch --return-child-result \
+                -ex "handle SIGPIPE nostop noprint pass" \
+                -ex run \
+                -ex "thread apply all bt" \
+                --args "${run[@]}" --strictness-level 8 \
+                  --random-seed 0x63cc70f --validate "$vst3" 2>&1 |
+                tee pluginval.log
+              status=${PIPESTATUS[0]}
+              set -e
+
+              # pluginval and Xlib can crash in their own shutdown after every
+              # test has passed, as Overtonium's runs have shown. That is let
+              # through with a warning. A failed test still fails.
+              if [ "$status" -ne 0 ] && grep -qx "SUCCESS" pluginval.log &&
+                ! grep -qE '^!!! Test |\*\*\* FAILED|^FAILURE|tests failed' \
+                  pluginval.log; then
+                echo "::warning::$machine passed every test and pluginval then exited with $status while shutting down."
+                status=0
+              fi
+            else
+              set +e
+              "${run[@]}" --strictness-level 8 --random-seed 0x63cc70f \
+                --validate "$vst3"
+              status=$?
+              set -e
+            fi
+
+            if [ "$status" -ne 0 ]; then
+              echo "::error::pluginval failed $machine"
+              failed=1
+            fi
+          done
+
+          exit "$failed"
