@@ -180,6 +180,30 @@ function(dm_add_machine machine code category description)
     target_link_libraries(${target} PUBLIC juce::juce_recommended_lto_flags)
 
     dm_configure(${target})
+
+    # The build copies into the user plugin folders, and the installers into
+    # the system ones. A host sees both, so after each build, say so if the
+    # system folder also holds this plugin.
+    if(APPLE AND DM_INSTALL_AFTER_BUILD)
+        set(checks "")
+        foreach(format IN ITEMS AU VST3)
+            if(format STREQUAL "AU")
+                set(folder Components)
+            else()
+                set(folder VST3)
+            endif()
+
+            list(APPEND checks COMMAND "${CMAKE_COMMAND}"
+                "-DBUILT=$<TARGET_BUNDLE_DIR:${target}_${format}>"
+                "-DSYSTEM_DIR=/Library/Audio/Plug-Ins/${folder}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/WarnSystemCopy.cmake")
+        endforeach()
+
+        # A target of its own, which runs on every build, so the warning
+        # comes back for as long as the copy is there.
+        add_custom_target(${target}_system_copies ALL ${checks} VERBATIM)
+        add_dependencies(${target}_system_copies ${target}_AU ${target}_VST3)
+    endif()
 endfunction()
 
 dm_add_machine(Console Dcon Dynamics
