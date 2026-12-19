@@ -14,7 +14,7 @@ namespace dm::plugin {
 /// the machine, then the level out, with the input taken back off that for
 /// delta.
 ///
-/// Console and Cassette are both this class. Which one is given at
+/// Console, Cassette and Preamp are all this class. Which one is given at
 /// construction, so one test program can run both.
 class MachineProcessor final : public juce::AudioProcessor {
 public:

@@ -1,15 +1,16 @@
 # Dehli Musikk audio plugins
 
-Two plugins, each one of the output machines from [Overtonium](https://github.com/benjamindehli/overtonium) on its own, for any track or bus:
+Three plugins, each one of the output machines from [Overtonium](https://github.com/benjamindehli/overtonium) on its own, for any track or bus:
 
 - **Console**: a console's mix bus, measured from a real chain of a transformer, a bus compressor and a tape stage. The lows saturate first, the compressor holds the level with an automatic release, and the tape stage adds a steady third harmonic once it is driven.
 - **Cassette**: a four-track cassette recorder at 9.5 cm/s with Dolby B on a normal tape, measured from a real deck. The lows saturate first, the top rolls off, the speed wanders with wow and flutter, and the hiss follows the music.
+- **Preamp**: one channel of a transistor PA mixer, driven from its microphone input, measured from a real one. A gentle first stage adds a second harmonic, the tone controls lift the top a little, and a hard second stage clips one half of the wave first. Driven harder, loud waves narrow into pulses, and after a loud burst the channel goes quiet for a moment as its coupling capacitor drains.
 
-Both end in a limiter with its ceiling at -0.1 dBFS, so both stay within full scale however hard they are driven. They are the same code Overtonium runs, from [dehli-musikk-plugin-core](https://github.com/benjamindehli/dehli-musikk-plugin-core), whose [notes on the output stage](https://github.com/benjamindehli/dehli-musikk-plugin-core/blob/main/docs/output-stage.md) say how each machine was measured and fitted.
+All three end in a limiter with its ceiling at -0.1 dBFS, so they stay within full scale however hard they are driven. They are the same code Overtonium runs, from [dehli-musikk-plugin-core](https://github.com/benjamindehli/dehli-musikk-plugin-core), whose [notes on the output stage](https://github.com/benjamindehli/dehli-musikk-plugin-core/blob/main/docs/output-stage.md) say how each machine was measured and fitted.
 
 ## The controls
 
-- **Input**, -24 to +24 dB: how hard the input goes into the machine. Both machines are at unity for a quiet signal, so the input level is what decides how much they do.
+- **Input**, -24 to +24 dB: how hard the input goes into the machine. Every machine is at unity for a quiet signal, so the input level is what decides how much they do.
 - **Output**, -24 to +24 dB: the level after the machine.
 - **Auto gain**: turns the output down by exactly as much as the input turns it up, so a quiet signal stays at its level and only what the machine does to a louder one is heard. Once the machine reaches its ceiling its output stays there, so a loud signal pushed hard comes out quieter than it went in.
 - **Delta**: plays only what the plugin adds or takes away, the output less the input, lined up in time. The output level is part of it, and so is the input level when auto gain is off. For Cassette it includes the deck's wow and flutter.
@@ -46,9 +47,9 @@ Warnings are errors by default. Configure with `-DDM_WARNINGS_AS_ERRORS=OFF` if 
 
 ## Tests
 
-`dm_plugins_test` runs both machines directly in the test program, off screen. It checks the parameters, the latency, what the input, output, auto gain and delta do to a tone, that the input at full into a full-scale tone stays within full scale, the bus layouts, the saved state, bypass, a host that sends bigger blocks than it promised, and the window's controls. `dm_plugins_test --render <folder>` runs a different job: it saves both windows as PNG files at 1x and 2x.
+`dm_plugins_test` runs all three machines directly in the test program, off screen. It checks the parameters, the latency, what the input, output, auto gain and delta do to a tone, that the input at full into a full-scale tone stays within full scale, the bus layouts, the saved state, bypass, a host that sends bigger blocks than it promised, and the window's controls. `dm_plugins_test --render <folder>` runs a different job: it saves the three windows as PNG files at 1x and 2x.
 
-CI builds and tests on Linux, macOS and Windows, with macOS in a workflow of its own so it can be run again as soon as it ends. GitHub often finds no macOS machine for it, and when the job ends without running a step, a third workflow runs it again, twice at most. CI also runs pluginval at strictness 8 on both plugins, runs the test under the address and undefined behaviour sanitizers, and checks the formatting. The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the readme and the workflows with the prettier pinned in `package-lock.json`.
+CI builds and tests on Linux, macOS and Windows, with macOS in a workflow of its own so it can be run again as soon as it ends. GitHub often finds no macOS machine for it, and when the job ends without running a step, a third workflow runs it again, twice at most. CI also runs pluginval at strictness 8 on every plugin, runs the test under the address and undefined behaviour sanitizers, and checks the formatting. The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the readme and the workflows with the prettier pinned in `package-lock.json`.
 
 ## Licence
 

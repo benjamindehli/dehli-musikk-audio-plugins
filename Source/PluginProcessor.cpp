@@ -65,7 +65,7 @@ const juce::String MachineProcessor::getName() const {
 
 double MachineProcessor::getTailLengthSeconds() const {
   // The deck's hiss goes on for a while once the input falls silent. The
-  // console's own tail is zero.
+  // console's and the preamp's own tails are zero.
   return machine == dm::ClipType::Cassette ? 0.5 : 0.0;
 }
 

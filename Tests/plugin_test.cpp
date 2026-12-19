@@ -1,4 +1,4 @@
-// Console and Cassette as plugins, run directly and off screen: the
+// Console, Cassette and Preamp as plugins, run directly and off screen: the
 // parameters, the latency, what drive, auto gain, delta and output do to a
 // tone, the ceiling, the bus layouts, the saved state, bypass, a host that
 // sends more than it promised, and the window's controls.
@@ -37,6 +37,10 @@ namespace params = dm::plugin::params;
 constexpr double kRate = 48000.0;
 constexpr int kBlock = 256;
 constexpr double kTwoPi = 6.283185307179586;
+
+/// Every machine that is built as a plugin.
+constexpr dm::ClipType kMachines[] = {
+    dm::ClipType::Console, dm::ClipType::Cassette, dm::ClipType::Preamp};
 
 /// Sets a parameter by its plain value, as the host would.
 void set(MachineProcessor &p, const char *id, float value) {
@@ -461,7 +465,7 @@ int renderWindows(const juce::File &folder) {
     return 1;
   }
 
-  for (const auto machine : {dm::ClipType::Console, dm::ClipType::Cassette}) {
+  for (const auto machine : kMachines) {
     // Auto gain on, so a lit switch shows beside an unlit one.
     auto p =
         make(machine, {{params::driveId, 6.0f}, {params::autoGainId, 1.0f}});
@@ -509,7 +513,7 @@ int main(int argc, char **argv) {
     return renderWindows(juce::File::getCurrentWorkingDirectory().getChildFile(
         juce::String(argv[2])));
 
-  for (const auto machine : {dm::ClipType::Console, dm::ClipType::Cassette}) {
+  for (const auto machine : kMachines) {
     section(dm::clipTypeName(machine));
     testParameters(machine);
     testLatency(machine);

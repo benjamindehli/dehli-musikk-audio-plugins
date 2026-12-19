@@ -31,9 +31,11 @@ constexpr int kSwitchSize = 46;
 juce::Colour machineColour(dm::ClipType machine) {
   switch (machine) {
   case dm::ClipType::Console:
-    return juce::Colour(0xffe48e26);
+    return juce::Colour(0xfff28057);
   case dm::ClipType::Cassette:
-    return juce::Colour(0xffabac1d);
+    return juce::Colour(0xffd49806);
+  case dm::ClipType::Preamp:
+    return juce::Colour(0xff2ec184);
   case dm::ClipType::Soft:
   case dm::ClipType::Hard:
   case dm::ClipType::Asymmetric:
