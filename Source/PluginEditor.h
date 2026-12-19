@@ -102,9 +102,6 @@ private:
   JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MachineEditor)
 };
 
-/// The colour a machine lights in, the same as on Overtonium's bar.
-juce::Colour machineColour(dm::ClipType);
-
 namespace looks {
 /// The readouts, in the red of an LED display.
 inline const juce::Colour readout{0xffff3b2a};
