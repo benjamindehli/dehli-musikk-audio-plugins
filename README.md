@@ -21,7 +21,7 @@ The window can be made up to twice its size. Double-click a knob to put it back 
 
 ## Formats
 
-VST3 and a standalone application on every platform, Audio Unit on macOS and LV2 on Linux. Mono and stereo.
+VST3 on every platform, Audio Unit on macOS and LV2 on Linux. Mono and stereo.
 
 ## Building
 
