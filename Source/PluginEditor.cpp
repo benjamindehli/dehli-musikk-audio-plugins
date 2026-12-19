@@ -28,27 +28,6 @@ constexpr int kMeterWidth = 22;
 constexpr int kSwitchSize = 46;
 } // namespace
 
-juce::Colour machineColour(dm::ClipType machine) {
-  switch (machine) {
-  case dm::ClipType::Console:
-    return juce::Colour(0xfff28057);
-  case dm::ClipType::Cassette:
-    return juce::Colour(0xffd49806);
-  case dm::ClipType::Preamp:
-    return juce::Colour(0xff2ec184);
-  case dm::ClipType::Soft:
-  case dm::ClipType::Hard:
-  case dm::ClipType::Asymmetric:
-  case dm::ClipType::Limiter:
-  case dm::ClipType::Fold:
-  case dm::ClipType::Print:
-  case dm::ClipType::NumTypes:
-    break;
-  }
-
-  return colours::accent;
-}
-
 juce::Rectangle<int> MachineEditor::inputPocket() {
   return {kMargin, kHeaderHeight + 8, kColumnWidth, kColumnHeight};
 }
@@ -241,7 +220,7 @@ void MachineEditor::Panel::paint(juce::Graphics &g) {
   const auto nameFont =
       dm::ui::makeFont(20.0f, true).withExtraKerningFactor(0.12f);
   const auto nameArea = header.reduced(kMargin + 4, 0);
-  g.setColour(machineColour(editor.machineProcessor.getMachine()));
+  g.setColour(dm::ui::machineColour(editor.machineProcessor.getMachine()));
   g.setFont(nameFont);
   g.drawText(name, nameArea, juce::Justification::centredLeft, false);
 
