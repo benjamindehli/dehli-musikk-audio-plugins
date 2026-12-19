@@ -110,7 +110,7 @@ endif()
 # ------------------------------------------------------------------------------
 option(DM_INSTALL_AFTER_BUILD "Copy the built plugins into the user plugin folders" ON)
 
-set(DM_FORMATS VST3 Standalone)
+set(DM_FORMATS VST3)
 
 if(APPLE)
     list(APPEND DM_FORMATS AU)
