@@ -48,8 +48,8 @@ endif()
 #   -DFETCHCONTENT_SOURCE_DIR_DM_PLUGIN_CORE=../dehli-musikk-plugin-core
 # ------------------------------------------------------------------------------
 FetchContent_Declare(dm_plugin_core
-    URL      https://github.com/benjamindehli/dehli-musikk-plugin-core/archive/a9fb9da08467e674e131af22ce92d80a0e67822c.tar.gz
-    URL_HASH SHA256=fcf0fb8bd87b0712d5846463162826588797b0ffbafe9c7a498b951acc4ddfcc)
+    URL      https://github.com/benjamindehli/dehli-musikk-plugin-core/archive/d95fef09ef6fbeac4d49b27d9513514dbca12e70.tar.gz
+    URL_HASH SHA256=f532f834c8c3834fbe6dab3fa6de75ba978850107b0318858528d1d291879aed)
 FetchContent_MakeAvailable(dm_plugin_core)
 
 # ------------------------------------------------------------------------------
@@ -103,7 +103,7 @@ endif()
 # ------------------------------------------------------------------------------
 # The plugins
 #
-# Both are the same code around a different machine. Each gets its own name,
+# All three are the same code around a different machine. Each gets its own name,
 # bundle id and plugin code, so a host keeps them apart and a session saved with
 # one only ever loads that one. The manufacturer code is Overtonium's, since
 # it names the maker.
@@ -150,8 +150,8 @@ function(dm_configure target)
     dm_set_warnings_as_errors(${target})
 endfunction()
 
-# Adds one plugin, named after its machine: Console or Cassette, the name of a
-# dm::ClipType. The target takes the same name.
+# Adds one plugin, named after its machine: Console, Cassette or Preamp, the
+# name of a dm::ClipType. The target takes the same name.
 function(dm_add_machine machine code category description)
     set(target ${machine})
     string(TOLOWER "${machine}" lower)
@@ -210,6 +210,8 @@ dm_add_machine(Console Dcon Dynamics
     "A console's mix bus, measured from a real chain")
 dm_add_machine(Cassette Dcas Distortion
     "A four-track cassette recorder with Dolby B, measured from a real deck")
+dm_add_machine(Preamp Dpre Distortion
+    "A PA mixer's microphone channel, measured from a real one")
 
 # ------------------------------------------------------------------------------
 # Tests

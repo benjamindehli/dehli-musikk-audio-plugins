@@ -98,7 +98,7 @@ jobs:
 
           failed=0
 
-          for machine in Console Cassette; do
+          for machine in Console Cassette Preamp; do
             vst3=build/${machine}_artefacts/Release/VST3/${machine}.vst3
             echo "==== $machine"
 
