@@ -32,7 +32,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The build copies the plugins into your user plugin folders. Pass `-DDM_INSTALL_AFTER_BUILD=OFF` to skip that. Pass `-DJUCE_PATH=/path/to/JUCE` to use a local JUCE, and `-DFETCHCONTENT_SOURCE_DIR_DM_PLUGIN_CORE=../dehli-musikk-plugin-core` to change the library and the plugins together.
+The build copies the plugins into your user plugin folders. Pass `-DDM_INSTALL_AFTER_BUILD=OFF` to skip that. The installers put them in the system plugin folders instead, and a host sees both, so on macOS every build also looks in `/Library/Audio/Plug-Ins` and warns when an installed copy of a plugin is there, with the command that removes it. Pass `-DJUCE_PATH=/path/to/JUCE` to use a local JUCE, and `-DFETCHCONTENT_SOURCE_DIR_DM_PLUGIN_CORE=../dehli-musikk-plugin-core` to change the library and the plugins together.
 
 On Linux, JUCE needs these headers first:
 
