@@ -51,6 +51,18 @@ Warnings are errors by default. Configure with `-DDM_WARNINGS_AS_ERRORS=OFF` if 
 
 CI builds and tests on Linux, macOS and Windows, with macOS in a workflow of its own so it can be run again as soon as it ends. GitHub often finds no macOS machine for it, and when the job ends without running a step, a third workflow runs it again, twice at most. CI also runs pluginval at strictness 8 on every plugin, runs the test under the address and undefined behaviour sanitizers, and checks the formatting. The C++ is formatted with clang-format 23.1.1 in the stock LLVM style, and the readme and the workflows with the prettier pinned in `package-lock.json`.
 
+## Making a release
+
+A release has an installer and an archive for each plugin. macOS gets a `.pkg` with the VST3 and the Audio Unit, Windows gets an `.exe` with the VST3, and every platform gets a zip that holds the same files for installing by hand. On Linux the zip holds the VST3 and the LV2.
+
+1. Set the version in `project()` in `CMakeLists.txt`.
+2. Write the release notes in `release-notes/<version>.md`, such as `release-notes/1.0.0.md`. They become the text of the release page.
+3. Tag the commit with the version, such as `v1.0.0`, and push the tag.
+
+The release workflow then checks that the tag, the version and the notes agree, builds the three plugins on all three platforms, runs the tests, and publishes the release with all 15 files. The macOS plugins are universal binaries for Apple Silicon and Intel Macs, and the Linux ones are built on Ubuntu 22.04, so they load there and on every newer system. The workflow can also be started by hand from the Actions tab, which builds everything and keeps the files with the run without publishing anything.
+
+The macOS plugins and installers are signed and notarised when the repository has these secrets: `APPLE_CERTIFICATE_P12` and `APPLE_CERTIFICATE_PASSWORD` (a Developer ID Application certificate), `APPLE_INSTALLER_CERTIFICATE_P12` and `APPLE_INSTALLER_CERTIFICATE_PASSWORD` (a Developer ID Installer certificate), and `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` for the notary service. Without them the plugins get an ad hoc signature, which lets them load on Apple Silicon, and the installers have to be opened past a warning.
+
 ## Licence
 
 GNU Affero General Public License, version 3. See [LICENSE](LICENSE).

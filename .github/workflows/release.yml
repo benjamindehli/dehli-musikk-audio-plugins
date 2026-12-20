@@ -1,0 +1,595 @@
+name: Release
+
+# Cutting a tag builds the three plugins on all three platforms and attaches
+# them to a GitHub release, an archive and an installer for each plugin.
+# Runnable by hand as well, which builds and uploads everything as run
+# artefacts without publishing anything, so the packaging can be tried out
+# without spending a version number on it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Building needs to read the repository and nothing else. Publishing needs to
+# write, and only the one job that publishes is given that.
+permissions:
+  contents: read
+
+jobs:
+  # Once, on one small runner, before the three builds start. A run started by
+  # hand has no tag, so the job passes with nothing to check.
+  verify:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The archives are named from the tag, the version a host shows comes
+      # from CMakeLists, and the release page's text comes from the file in
+      # release-notes/ named after the tag. Tagging v2.0.0 against a project
+      # still saying 1.0.0 ships files whose names and contents disagree, and a
+      # tag with no notes would publish an empty release page. Both are
+      # reported before giving up, and before anything is built, so the fix is
+      # a commit and another tag.
+      - name: The tag has to match the project version and the notes
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          tagged="${GITHUB_REF_NAME#v}"
+          status=0
+
+          project=$(sed -n 's/^project(DehliMusikkAudioPlugins VERSION \([0-9.]*\).*/\1/p' \
+                    CMakeLists.txt)
+
+          echo "CMakeLists says ${project:-nothing}, the tag says $tagged"
+
+          if [ "$project" != "$tagged" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match project version $project"
+            status=1
+          fi
+
+          notes="release-notes/$tagged.md"
+
+          if [ ! -s "$notes" ]; then
+            echo "::error::$notes is missing or empty"
+            status=1
+          fi
+
+          exit $status
+
+  package:
+    name: ${{ matrix.name }}
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    # Empty for macOS and Windows, which then run on the runner itself.
+    container: ${{ matrix.container || '' }}
+    timeout-minutes: 90
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+          # Built in an Ubuntu 22.04 container rather than on the runner
+          # itself. A Linux program needs at least the glibc and libstdc++ of
+          # the system it was built on, and ubuntu-latest moves to each new
+          # Ubuntu, so a build made there loads only on systems as new as the
+          # runner. See glibc_floor.py, which checks the result. The image is
+          # Canonical's, from its copy on Amazon's public registry, which
+          # allows far more anonymous pulls than Docker Hub.
+          - name: Linux
+            os: ubuntu-latest
+            container: public.ecr.aws/ubuntu/ubuntu:22.04
+          - name: Windows
+            os: windows-latest
+
+    env:
+      # The plugins, as CMakeLists names them in dm_add_machine.
+      MACHINES: Console Cassette Preamp
+
+    steps:
+      # A bare Ubuntu image has no git, so checkout would fetch a tarball
+      # without the history, and no certificates to fetch anything over HTTPS.
+      - name: Prepare the container
+        if: matrix.container
+        timeout-minutes: 10
+        run: |
+          apt-get update
+          apt-get install --no-install-recommends -y git ca-certificates curl
+
+      - uses: actions/checkout@v7
+
+      # The compiler, CMake and the tools the later steps call come with the
+      # runner image, so a container has to ask for them.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        uses: ./.github/actions/linux-deps
+        with:
+          extra-packages: >-
+            ${{ matrix.container && 'build-essential cmake python3 zip' || '' }}
+
+      - name: Fetch JUCE
+        id: juce
+        uses: ./.github/actions/fetch-pinned
+        with:
+          name: JUCE
+
+      - name: Fetch dehli-musikk-plugin-core
+        id: core
+        uses: ./.github/actions/fetch-pinned
+        with:
+          name: dm_plugin_core
+
+      # No architecture override here, unlike the macOS workflow. That one
+      # builds for the runner's own architecture to keep every push quick. A
+      # release is the case the universal binary exists for, so the default
+      # from CMakeLists applies and macOS gets arm64 and x86_64 in one bundle.
+      #
+      # Warnings are not errors here, which is the one place that is true. The
+      # build workflows have already had their say: these sources built clean
+      # on a push to main before anyone tagged them. What is new at a tag is
+      # the universal macOS binary, so x86_64 is compiled here and nowhere
+      # else, and a warning from that slice is not a reason to withhold a
+      # release that is otherwise ready.
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DDM_WARNINGS_AS_ERRORS=OFF
+          -DDM_INSTALL_AFTER_BUILD=OFF
+          -DJUCE_PATH=${{ steps.juce.outputs.path }}
+          -DFETCHCONTENT_SOURCE_DIR_DM_PLUGIN_CORE=${{ steps.core.outputs.path }}
+
+      # Two jobs at a time. A bare -j runs every translation unit at once,
+      # and with link-time optimisation that runs a runner out of memory.
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+
+      # Checked rather than trusted, because every way this can go wrong is
+      # silent on the build machine. The runners are Apple Silicon, so an
+      # arm64-only build tests clean, signs, notarises and installs, and the
+      # first thing to report a problem is an Intel Mac refusing to open it.
+      #
+      # The minimum macOS each slice carries is printed alongside. Expect 10.13
+      # for x86_64 and 11.0 for arm64, which is the floor the toolchain raises
+      # that slice to and cannot go below.
+      #
+      # The x86_64 slice is also read for runtime functions that macOS 10.13
+      # and 10.14 do not have. The compiler checks the deployment target for
+      # most library calls, but not for the functions it calls on its own.
+      # Overtonium 1.17.0 and 1.18.0 needed ___cxa_deleted_virtual, which the
+      # libc++ of those systems lacks, so they stopped at launch there with
+      # "Symbol not found".
+      - name: Check the macOS binaries are universal
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          status=0
+          found=0
+
+          for machine in $MACHINES; do
+            while IFS= read -r binary; do
+              file -b "$binary" | grep -q Mach-O || continue
+
+              found=$((found + 1))
+              archs=$(lipo -archs "$binary")
+              echo "$binary: $archs"
+
+              for want in arm64 x86_64; do
+                case " $archs " in
+                  *" $want "*)
+                    echo "  $want minos $(otool -l -arch "$want" "$binary" \
+                      | awk '/minos/ { print $2; exit }')"
+
+                    if [ "$want" = x86_64 ]; then
+                      for symbol in ___cxa_deleted_virtual; do
+                        if nm -u -arch x86_64 "$binary" | grep -qx "$symbol"; then
+                          echo "::error::$binary needs $symbol, which macOS 10.13 and 10.14 do not have"
+                          status=1
+                        fi
+                      done
+                    fi
+                    ;;
+                  *)
+                    echo "::error::$binary has no $want slice"
+                    status=1
+                    ;;
+                esac
+              done
+            done < <(find "build/${machine}_artefacts/Release" -type f)
+          done
+
+          # A find that matches nothing would otherwise pass this step by
+          # checking nothing at all, which is the failure it exists to catch.
+          if [ "$found" -eq 0 ]; then
+            echo "::error::no Mach-O binaries found to check"
+            status=1
+          fi
+
+          echo "checked $found binaries"
+          exit $status
+
+      # Every Linux file is read for the newest glibc and libstdc++ it asks
+      # for, so a build that would not load on Ubuntu 22.04 is not published.
+      - name: Check the Linux binaries load on Ubuntu 22.04
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python3 .github/scripts/glibc_floor.py --self-test
+
+          for machine in $MACHINES; do
+            python3 .github/scripts/glibc_floor.py "build/${machine}_artefacts/Release"
+          done
+
+      # A release is exactly when it is worth knowing the tests still pass,
+      # even though the same commit has usually been through them already.
+      - name: Test
+        run: ctest --test-dir build --build-config Release --output-on-failure
+
+      # Signing, with or without a certificate.
+      #
+      # With one, the bundles get a Developer ID Application signature and the
+      # hardened runtime, which is what notarisation later requires. Without
+      # one they get an ad-hoc signature, which notarises nothing but is still
+      # what lets them load at all on Apple Silicon, where an unsigned bundle
+      # is refused outright. The workflow has to work either way so that it can
+      # be tried out before the secrets exist.
+      #
+      # No --deep, which Apple discourages and which nothing here needs: JUCE
+      # is linked statically, so none of these bundles carry nested code.
+      - name: Sign the macOS bundles
+        id: macsign
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CERT_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_P12 }}
+          INSTALLER_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_PASSWORD }}
+        run: |
+          identity=""
+          installer_identity=""
+
+          if [ -n "$CERT_P12" ]; then
+            keychain="$RUNNER_TEMP/plugins.keychain-db"
+            password="$(uuidgen)"
+
+            security create-keychain -p "$password" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$password" "$keychain"
+
+            echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/app.p12"
+            security import "$RUNNER_TEMP/app.p12" -k "$keychain" \
+              -P "$CERT_PASSWORD" -T /usr/bin/codesign
+            rm -f "$RUNNER_TEMP/app.p12"
+
+            if [ -n "$INSTALLER_P12" ]; then
+              echo "$INSTALLER_P12" | base64 --decode > "$RUNNER_TEMP/inst.p12"
+              security import "$RUNNER_TEMP/inst.p12" -k "$keychain" \
+                -P "$INSTALLER_PASSWORD" -T /usr/bin/productbuild
+              rm -f "$RUNNER_TEMP/inst.p12"
+            fi
+
+            security set-key-partition-list -S apple-tool:,apple: \
+              -k "$password" "$keychain" >/dev/null
+            security list-keychains -d user -s "$keychain" login.keychain-db
+
+            identity=$(security find-identity -v -p codesigning "$keychain" \
+                       | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' \
+                       | head -1)
+            installer_identity=$(security find-identity -v "$keychain" \
+                       | sed -n 's/.*"\(Developer ID Installer[^"]*\)".*/\1/p' \
+                       | head -1)
+
+            echo "signing as: ${identity:-none found}"
+            echo "installer:  ${installer_identity:-none found}"
+          fi
+
+          signed=0
+
+          for machine in $MACHINES; do
+            for bundle in "build/${machine}_artefacts/Release"/*/"$machine".*; do
+              [ -e "$bundle" ] || continue
+
+              args=(--force --timestamp)
+
+              if [ -n "$identity" ]; then
+                # The hardened runtime is not optional: notarisation refuses
+                # anything without it.
+                args+=(--options runtime --sign "$identity")
+              else
+                args+=(--sign -)
+              fi
+
+              # --timestamp asks Apple's timestamp server, which can fail for a
+              # while when nothing here is wrong, so a failure is tried again.
+              packaging/macos/retry.sh 4 30 codesign "${args[@]}" "$bundle"
+              codesign --verify --strict "$bundle"
+              echo "signed $bundle"
+              signed=$((signed + 1))
+            done
+          done
+
+          # A VST3 and an AU for each plugin.
+          if [ "$signed" -ne 6 ]; then
+            echo "::error::signed $signed bundles, expected 6"
+            exit 1
+          fi
+
+          echo "identity=$identity" >> "$GITHUB_OUTPUT"
+          echo "installer_identity=$installer_identity" >> "$GITHUB_OUTPUT"
+
+      # Through the environment rather than interpolated into the script.
+      # These are all values we control, but a workflow expression pasted into
+      # a shell is the shape that goes wrong later.
+      - name: Work out what to call it
+        id: naming
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            version="$GITHUB_REF_NAME"
+          else
+            version="dev-$(echo "$GITHUB_SHA" | cut -c1-8)"
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Each plugin's formats, staged into a folder named after its archive, so
+      # that every archive unzips to one folder with that name rather than
+      # scattering its contents into whatever folder it was opened in.
+      - name: Stage
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.name }}
+          VERSION: ${{ steps.naming.outputs.version }}
+        run: |
+          # The formats CMakeLists builds on each platform. One missing means
+          # the build quietly left it out, and the archive would ship without
+          # it, so that fails here rather than on a user's machine.
+          case "$RUNNER_OS" in
+            macOS) formats="VST3 AU" ;;
+            Linux) formats="VST3 LV2" ;;
+            *)     formats="VST3" ;;
+          esac
+
+          missing=0
+
+          for machine in $MACHINES; do
+            archive="$machine-$VERSION-$PLATFORM"
+            mkdir -p "$archive"
+
+            for format in $formats; do
+              dir="build/${machine}_artefacts/Release/$format"
+
+              if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir")" ]; then
+                echo "::error::the build made no $format of $machine"
+                missing=1
+                continue
+              fi
+
+              mkdir -p "$archive/$format"
+              cp -R "$dir"/* "$archive/$format/"
+              echo "staged the $format of $machine"
+            done
+
+            cp README.md LICENSE "$archive/"
+            ls -R "$archive"
+          done
+
+          [ "$missing" -eq 0 ] || exit 1
+
+      # ditto on macOS rather than zip, because a plugin is a bundle and ditto
+      # is the tool that puts one in an archive without losing anything.
+      - name: Archive
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.name }}
+          VERSION: ${{ steps.naming.outputs.version }}
+        run: |
+          for machine in $MACHINES; do
+            archive="$machine-$VERSION-$PLATFORM"
+
+            if [ "$RUNNER_OS" = "macOS" ]; then
+              ditto -c -k --sequesterRsrc --keepParent "$archive" "$archive.zip"
+            else
+              zip -r -y "$archive.zip" "$archive"
+            fi
+          done
+
+      # Windows gets its own step because the bash on those runners is the one
+      # that comes with Git, and that does not carry zip.
+      - name: Archive on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PLATFORM: ${{ matrix.name }}
+          VERSION: ${{ steps.naming.outputs.version }}
+        run: |
+          foreach ($machine in $env:MACHINES -split ' ') {
+            $archive = "$machine-$env:VERSION-$env:PLATFORM"
+            Compress-Archive -Path $archive -DestinationPath "$archive.zip"
+          }
+
+      # ---- installers -------------------------------------------------------
+      #
+      # The archives above stay, because they are what somebody without
+      # administrator rights, or with plugin folders somewhere of their own,
+      # actually needs. The installers are what everyone else wants.
+
+      - name: Build the macOS installers
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ steps.naming.outputs.version }}
+          INSTALLER_IDENTITY: ${{ steps.macsign.outputs.installer_identity }}
+        run: |
+          for machine in $MACHINES; do
+            packaging/macos/build-pkg.sh "$machine" "${VERSION#v}" \
+              "build/${machine}_artefacts/Release" \
+              "$machine-$VERSION-macOS.pkg" \
+              "$INSTALLER_IDENTITY"
+          done
+
+      # Notarisation is what stops Gatekeeper refusing an installer on a
+      # machine that has never seen it. It only runs when there is an account
+      # to submit with, so a run without the secrets still produces packages,
+      # just ones that have to be opened past a warning.
+      #
+      # Stapling matters as much as the submission: it writes the ticket into
+      # the package so the machine opening it does not have to ask Apple, which
+      # is the difference between working offline and not.
+      - name: Notarise the macOS installers
+        if: runner.os == 'macOS' && steps.macsign.outputs.installer_identity != ''
+        shell: bash
+        env:
+          VERSION: ${{ steps.naming.outputs.version }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_PASSWORD" ]; then
+            echo "::warning::signed but not notarised, no Apple ID secrets set"
+            exit 0
+          fi
+
+          auth=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+          retry=packaging/macos/retry.sh
+
+          for machine in $MACHINES; do
+            pkg="$machine-$VERSION-macOS.pkg"
+
+            # Submitting, waiting and asking for the result are three calls, so
+            # a fault on Apple's side is tried again at the call it hit. A
+            # second submission after a failed one does no harm. A package
+            # Apple rejects is never submitted again: the result says so, and
+            # the log says why.
+            id=$($retry 4 30 xcrun notarytool submit "$pkg" "${auth[@]}" \
+                   --output-format json \
+                 | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+            echo "submitted $pkg as $id"
+
+            $retry 4 30 xcrun notarytool wait "$id" "${auth[@]}" --timeout 30m \
+              || echo "::warning::the wait for $id ended with an error, asking for the result"
+
+            status=$($retry 4 30 xcrun notarytool info "$id" "${auth[@]}" \
+                       --output-format json \
+                     | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')
+
+            if [ "$status" != "Accepted" ]; then
+              xcrun notarytool log "$id" "${auth[@]}" || true
+              echo "::error::notarisation of $pkg ($id) ended as $status"
+              exit 1
+            fi
+
+            # Stapling fetches the ticket from Apple too.
+            $retry 4 30 xcrun stapler staple "$pkg"
+            xcrun stapler validate "$pkg"
+
+            # What a machine downloading it will actually decide.
+            spctl --assess --type install -vv "$pkg"
+          done
+
+      # Inno Setup is on the Windows runners already. Installing it through a
+      # package manager on every release would be one more thing to go down.
+      - name: Build the Windows installers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.naming.outputs.version }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+
+          if (-not (Test-Path $iscc)) {
+            Write-Host "Inno Setup not on the image, installing it"
+            choco install innosetup --no-progress -y
+          }
+
+          $version = $env:VERSION -replace '^v', ''
+
+          foreach ($machine in $env:MACHINES -split ' ') {
+            $artefacts = "$PWD\build\${machine}_artefacts\Release"
+
+            & $iscc "/DMachine=$machine" "/DVersion=$version" "/DArtefacts=$artefacts" `
+              "/F$machine-$env:VERSION-Windows" `
+              "/Opackaging\windows\out" `
+              "packaging\windows\plugin.iss"
+
+            if ($LASTEXITCODE -ne 0) {
+              throw "Inno Setup failed for $machine"
+            }
+
+            Move-Item "packaging\windows\out\$machine-$env:VERSION-Windows.exe" .
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: plugins-${{ steps.naming.outputs.version }}-${{ matrix.name }}
+          path: |
+            *-${{ steps.naming.outputs.version }}-${{ matrix.name }}.zip
+            *-${{ steps.naming.outputs.version }}-macOS.pkg
+            *-${{ steps.naming.outputs.version }}-Windows.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Only on a tag. A run started by hand leaves its files attached to the
+    # run and publishes nothing, which is the point of being able to start one.
+    if: github.ref_type == 'tag'
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: archives
+          merge-multiple: true
+
+      # A zip for each plugin on each platform, and an installer for each
+      # plugin on macOS and on Windows. Counted, so a release that lost a file
+      # on the way is not published with a gap in its downloads.
+      - name: Check every file is here
+        run: |
+          ls -l archives
+
+          expected=15
+          found=$(find archives -maxdepth 1 -type f | wc -l)
+
+          if [ "$found" -ne "$expected" ]; then
+            echo "::error::expected $expected files to publish, found $found"
+            exit 1
+          fi
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Idempotent, because the release may already exist. Writing the
+          # notes by hand in the web interface creates it, and this job then
+          # arrives at a published tag with no release of its own to attach
+          # anything to. Uploading to whichever release is there covers that,
+          # and covers a re-run after a later step failed.
+          #
+          # Creating and uploading are kept apart so hand-written notes are
+          # never overwritten by the file. Whoever wrote them meant them.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "$GITHUB_REF_NAME is already published, attaching the files"
+            gh release upload "$GITHUB_REF_NAME" archives/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --title "Console, Cassette and Preamp $GITHUB_REF_NAME" \
+              --notes-file "release-notes/${GITHUB_REF_NAME#v}.md" \
+              --verify-tag \
+              archives/*
+          fi
