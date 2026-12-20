@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The installer for one plugin. build-pkg.sh fills in the plugin's name,
+     its bundle id and the version. -->
+<installer-gui-script minSpecVersion="2">
+    <title>__MACHINE__</title>
+    <organization>no.dehlimusikk</organization>
+    <license file="LICENSE.txt"/>
+
+    <!-- Universal binaries, and the deployment target the plugin is built
+         against. Anything older is told so rather than left to fail later. -->
+    <options customize="always" require-scripts="false" hostArchitectures="arm64,x86_64"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="10.13"/>
+        </allowed-os-versions>
+    </volume-check>
+
+    <!-- Each format is its own choice, for anyone who wants one and not the
+         other. -->
+    <choices-outline>
+        <line choice="vst3"/>
+        <line choice="au"/>
+    </choices-outline>
+
+    <!-- visible and start_selected are spelt out rather than left to their
+         defaults. A choice is not shown unless it says so, so without this the
+         customise pane comes up empty and the chooser does not exist. -->
+    <choice id="vst3" title="VST3 plugin" visible="true"
+            start_selected="true" start_enabled="true"
+            description="Installs __MACHINE__.vst3 into /Library/Audio/Plug-Ins/VST3.">
+        <pkg-ref id="__ID__.vst3"/>
+    </choice>
+
+    <choice id="au" title="Audio Unit" visible="true"
+            start_selected="true" start_enabled="true"
+            description="Installs __MACHINE__.component into /Library/Audio/Plug-Ins/Components. Logic and GarageBand only rescan after a restart.">
+        <pkg-ref id="__ID__.au"/>
+    </choice>
+
+    <pkg-ref id="__ID__.vst3" version="__VERSION__">VST3.pkg</pkg-ref>
+    <pkg-ref id="__ID__.au" version="__VERSION__">AU.pkg</pkg-ref>
+</installer-gui-script>
